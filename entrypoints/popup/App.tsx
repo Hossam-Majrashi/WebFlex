@@ -322,7 +322,7 @@ function App() {
     }
   };
 
-  const version = browser.runtime.getManifest().version || '1.0.0';
+  const version = browser.runtime.getManifest().version || '1.0.1';
   const volumeSeverityClass =
     settings.volume >= 600 ? 'hot' : settings.volume > 200 ? 'warm' : '';
   const limiterForced = settings.volume > 100;

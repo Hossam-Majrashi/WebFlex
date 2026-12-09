@@ -118,15 +118,23 @@ export default defineUnlistedScript(() => {
   let queuedCount = 0;
 
   const initWorker = async (wasmBaseUrl: string, modelUrl: string) => {
-    ort.env.wasm.wasmPaths = wasmBaseUrl;
+    const wasmUrl = `${wasmBaseUrl}ort-wasm-simd-threaded.wasm`;
+    const [wasmResp, modelResp] = await Promise.all([fetch(wasmUrl), fetch(modelUrl)]);
+    if (!wasmResp.ok) {
+      throw new Error(`Failed to fetch local ORT WASM runtime (${wasmResp.status})`);
+    }
+    if (!modelResp.ok) {
+      throw new Error(`Failed to fetch local DPDFNet ONNX model (${modelResp.status})`);
+    }
+    const [wasmBytes, onnxBytes] = await Promise.all([
+      wasmResp.arrayBuffer().then((buf) => new Uint8Array(buf)),
+      modelResp.arrayBuffer().then((buf) => new Uint8Array(buf)),
+    ]);
+
+    ort.env.wasm.wasmBinary = wasmBytes;
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.proxy = false;
 
-    const resp = await fetch(modelUrl);
-    if (!resp.ok) {
-      throw new Error(`Failed to fetch local DPDFNet ONNX model (${resp.status})`);
-    }
-    const onnxBytes = new Uint8Array(await resp.arrayBuffer());
     const meta = parseOnnxMetadata(onnxBytes);
 
     const initState = new Float32Array(meta.stateSize);

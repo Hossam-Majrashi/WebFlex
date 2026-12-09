@@ -3,7 +3,7 @@
                  أداة المتصفح المتكاملة للتحكم في الفيديو والصوت
 ================================================================================
 
-الإصدار: 1.0.0
+الإصدار: 1.0.1
 المطوّر: حسام حسن مجرشي
 البريد الإلكتروني: Hossam.Majrashi@gmail.com
 الموقع والأعمال: https://hossam-majrashi.github.io/Works/
@@ -39,7 +39,7 @@ WebFlex هي إضافة متصفح شاملة (Browser Extension) تعمل عل�
 3. هيكل المشروع والملفات (Project Structure)
 --------------------------------------------------------------------------------
 WebFlex/
-├── package.json                  إعدادات الحزمة والأوامر والإصدار (1.0.0) +
+├── package.json                  إعدادات الحزمة والأوامر والإصدار (1.0.1) +
 │                                 تبعية onnxruntime-web
 ├── tsconfig.json                 إعدادات TypeScript الممتدة من .wxt/tsconfig.json
 ├── wxt.config.ts                 إعدادات WXT وصلاحيات Manifest وCSP وVite لـ Chrome/Firefox
@@ -271,10 +271,10 @@ WebFlex/
 - بناء نسخة Firefox MV2:     npm run build:firefox
   -> المخرج غير المضغوط:     .output/firefox-mv2/
 - تصدير حزم ZIP الجاهزة:     npm run zip && npm run zip:firefox
-  -> حزمة Chrome:            .output/webflex-1.0.0-chrome.zip
-  -> حزمة Firefox:           .output/webflex-1.0.0-firefox.zip
-  -> حزمة المصدر لـ AMO:     .output/webflex-1.0.0-sources.zip
-- فحص معايير Mozilla:        npx web-ext lint -s .output/firefox-mv2 (0 أخطاء)
+  -> حزمة Chrome:            .output/webflex-1.0.1-chrome.zip
+  -> حزمة Firefox:           .output/webflex-1.0.1-firefox.zip
+  -> حزمة المصدر لـ AMO:     .output/webflex-1.0.1-sources.zip
+- فحص معايير Mozilla:        npx web-ext lint -s .output/firefox-mv2 (0 أخطاء، 0 تحذيرات)
 - حدود الحجم والأداء:
   * الحجم الكلي غير مضغوط ~60 MB (ومضغوط ~26 MB، ضمن حدود Chrome Web Store وAMO).
   * ميزانية إطار DFN3: 10 ms (متوسط ~0.7 ms/قناة)؛ GTCRN: 16 ms (~2.6 ms/قناة)؛

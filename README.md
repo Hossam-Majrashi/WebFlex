@@ -71,12 +71,12 @@
 ### التثبيت من الإصدارات (Releases)
 
 #### Chrome / Edge / Brave
-1. حمّل ملف `webflex-1.0.0-chrome.zip` من صفحة [Releases](https://github.com/Hossam-Majrashi/WebFlex/releases) وفك ضغطه في مجلد.
+1. حمّل ملف `webflex-1.0.1-chrome.zip` من صفحة [Releases](https://github.com/Hossam-Majrashi/WebFlex/releases) وفك ضغطه في مجلد.
 2. افتح `chrome://extensions/` وفعّل **Developer mode** (وضع المطوّر).
 3. اضغط **Load unpacked** (تحميل إضافة غير مضغوطة) واختر المجلد المفكوك.
 
 #### Firefox
-1. حمّل ملف `webflex-1.0.0-firefox.zip` من صفحة [Releases](https://github.com/Hossam-Majrashi/WebFlex/releases).
+1. حمّل ملف `webflex-1.0.1-firefox.zip` من صفحة [Releases](https://github.com/Hossam-Majrashi/WebFlex/releases).
 2. افتح `about:debugging#/runtime/this-firefox`.
 3. اضغط **Load Temporary Add-on** واختر ملف `.zip` (أو `manifest.json` بعد فك الضغط).
 
@@ -170,12 +170,12 @@ npm run zip:firefox    # ضغط نسخة Firefox
 ### Installation from Releases
 
 #### Chrome / Edge / Brave
-1. Download `webflex-1.0.0-chrome.zip` from [Releases](https://github.com/Hossam-Majrashi/WebFlex/releases) and extract it.
+1. Download `webflex-1.0.1-chrome.zip` from [Releases](https://github.com/Hossam-Majrashi/WebFlex/releases) and extract it.
 2. Open `chrome://extensions/` and enable **Developer mode**.
 3. Click **Load unpacked** and select the extracted folder.
 
 #### Firefox
-1. Download `webflex-1.0.0-firefox.zip` from [Releases](https://github.com/Hossam-Majrashi/WebFlex/releases).
+1. Download `webflex-1.0.1-firefox.zip` from [Releases](https://github.com/Hossam-Majrashi/WebFlex/releases).
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on** and select the `.zip` package (or extracted `manifest.json`).
 
