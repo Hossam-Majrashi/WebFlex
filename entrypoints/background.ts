@@ -9,6 +9,8 @@ import {
   type WebFlexSettings,
 } from '@/utils/types';
 
+const SESSION_STATE_KEY = 'webflex_session_state';
+
 const tabStates = new Map<number, WebFlexSettings>();
 const audioActiveTabs = new Set<number>();
 const fallbackAudioTabs = new Set<number>();
@@ -16,6 +18,139 @@ const tabDenoiserStatus = new Map<number, DenoiserStatus>();
 
 let creatingOffscreen: Promise<void> | null = null;
 let globalConfigCache: GlobalConfig | null = null;
+let sessionLoaded = false;
+let sessionLoadPromise: Promise<void> | null = null;
+
+interface PersistedSessionState {
+  tabStates?: Record<string, Partial<WebFlexSettings>>;
+  audioActiveTabs?: number[];
+  fallbackAudioTabs?: number[];
+  tabDenoiserStatus?: Record<string, DenoiserStatus>;
+}
+
+const VALID_DENOISER_STATUSES = new Set<DenoiserStatus>([
+  'idle',
+  'dfn3',
+  'dpdfnet',
+  'gtcrn',
+  'bypassed',
+  'unavailable',
+]);
+
+function hasSessionStorage(): boolean {
+  return typeof browser.storage?.session !== 'undefined';
+}
+
+async function persistSessionState(): Promise<void> {
+  if (!hasSessionStorage()) return;
+  try {
+    const serializedTabStates: Record<string, WebFlexSettings> = {};
+    for (const [tid, s] of tabStates.entries()) {
+      serializedTabStates[String(tid)] = s;
+    }
+    const serializedStatuses: Record<string, DenoiserStatus> = {};
+    for (const [tid, st] of tabDenoiserStatus.entries()) {
+      serializedStatuses[String(tid)] = st;
+    }
+    const payload: PersistedSessionState = {
+      tabStates: serializedTabStates,
+      audioActiveTabs: Array.from(audioActiveTabs),
+      fallbackAudioTabs: Array.from(fallbackAudioTabs),
+      tabDenoiserStatus: serializedStatuses,
+    };
+    await browser.storage.session.set({ [SESSION_STATE_KEY]: payload });
+  } catch {
+    // Ignore session persistence errors
+  }
+}
+
+async function reconcileOffscreenActiveTabs(): Promise<boolean> {
+  try {
+    const res = (await browser.runtime.sendMessage({
+      target: 'offscreen',
+      type: 'OFFSCREEN_PING',
+    })) as { ok?: boolean; activeTabIds?: unknown } | undefined;
+    if (res?.ok && Array.isArray(res.activeTabIds)) {
+      audioActiveTabs.clear();
+      for (const id of res.activeTabIds) {
+        if (typeof id === 'number') {
+          audioActiveTabs.add(id);
+        }
+      }
+      return true;
+    }
+  } catch {
+    // No active offscreen document responding; clear stale capture flags if offscreen API exists
+    if (browser.offscreen) {
+      audioActiveTabs.clear();
+      return true;
+    }
+  }
+  return false;
+}
+
+async function ensureSessionStateLoaded(): Promise<void> {
+  if (sessionLoaded) return;
+  if (sessionLoadPromise) {
+    await sessionLoadPromise;
+    return;
+  }
+
+  sessionLoadPromise = (async () => {
+    if (hasSessionStorage()) {
+      try {
+        const res = await browser.storage.session.get(SESSION_STATE_KEY);
+        const raw = res[SESSION_STATE_KEY] as PersistedSessionState | undefined;
+        if (raw && typeof raw === 'object') {
+          if (raw.tabStates && typeof raw.tabStates === 'object') {
+            for (const [k, v] of Object.entries(raw.tabStates)) {
+              const tid = Number(k);
+              if (Number.isInteger(tid) && !tabStates.has(tid)) {
+                tabStates.set(tid, sanitizeSettings(v));
+              }
+            }
+          }
+          if (Array.isArray(raw.audioActiveTabs)) {
+            for (const tid of raw.audioActiveTabs) {
+              if (typeof tid === 'number') audioActiveTabs.add(tid);
+            }
+          }
+          if (Array.isArray(raw.fallbackAudioTabs)) {
+            for (const tid of raw.fallbackAudioTabs) {
+              if (typeof tid === 'number') fallbackAudioTabs.add(tid);
+            }
+          }
+          if (raw.tabDenoiserStatus && typeof raw.tabDenoiserStatus === 'object') {
+            for (const [k, st] of Object.entries(raw.tabDenoiserStatus)) {
+              const tid = Number(k);
+              if (
+                Number.isInteger(tid) &&
+                !tabDenoiserStatus.has(tid) &&
+                VALID_DENOISER_STATUSES.has(st)
+              ) {
+                tabDenoiserStatus.set(tid, st);
+              }
+            }
+          }
+        }
+      } catch {
+        // Fall back to in-memory only
+      }
+    }
+
+    const reconciled = await reconcileOffscreenActiveTabs();
+    sessionLoaded = true;
+    if (reconciled) {
+      await persistSessionState();
+    }
+  })();
+
+  try {
+    await sessionLoadPromise;
+  } finally {
+    sessionLoadPromise = null;
+  }
+}
 
 function getHostname(url?: string): string {
   if (!url) return '';
@@ -80,9 +215,11 @@ async function setHostRemembered(hostname: string, remember: boolean): Promise<b
 }
 
 async function getOrInitTabSettings(tabId: number, url?: string): Promise<WebFlexSettings> {
+  await ensureSessionStateLoaded();
   const globalCfg = await getGlobalConfig();
   if (globalCfg.enabled) {
     tabStates.set(tabId, globalCfg.settings);
+    void persistSessionState();
     return globalCfg.settings;
   }
 
@@ -100,6 +237,7 @@ async function getOrInitTabSettings(tabId: number, url?: string): Promise<WebFle
     unlockRightClick: remembered,
   };
   tabStates.set(tabId, initial);
+  void persistSessionState();
   return initial;
 }
 
@@ -115,6 +253,7 @@ function shouldUseFallbackAudioForTab(
 
 function setTabDenoiserStatus(tabId: number, status: DenoiserStatus): void {
   tabDenoiserStatus.set(tabId, status);
+  void persistSessionState();
   browser.runtime
     .sendMessage({ type: 'DENOISER_STATUS_CHANGED', tabId, status })
     .catch(() => {});
@@ -160,8 +299,9 @@ async function ensureOffscreenDocument(): Promise<void> {
         });
         if (res?.ok) break;
       } catch {
-        await new Promise((r) => setTimeout(r, 50));
+        // Offscreen listener may still be starting
       }
+      await new Promise((r) => setTimeout(r, 50));
     }
   })();
 
@@ -173,9 +313,11 @@ async function ensureOffscreenDocument(): Promise<void> {
 }
 
 async function stopOffscreenAudio(tabId: number): Promise<void> {
+  await ensureSessionStateLoaded();
   if (!audioActiveTabs.has(tabId)) return;
   audioActiveTabs.delete(tabId);
   tabDenoiserStatus.set(tabId, 'idle');
+  await persistSessionState();
   try {
     await browser.runtime.sendMessage({
       target: 'offscreen',
@@ -268,6 +410,7 @@ async function syncAllTabsWithSettings(settings: WebFlexSettings, globalEnabled:
       await broadcastToTab(tid, settings, globalEnabled, Boolean(tab.active));
     }),
   );
+  await persistSessionState();
 }
 
 async function queryTabVideoCount(tabId: number): Promise<number> {
@@ -295,6 +438,7 @@ async function queryTabVideoCount(tabId: number): Promise<number> {
 
 export default defineBackground(() => {
   void getGlobalConfig();
+  void ensureSessionStateLoaded();
 
   browser.storage.onChanged.addListener((changes, areaName) => {
     if (areaName === 'local' && GLOBAL_CONFIG_KEY in changes) {
@@ -303,17 +447,23 @@ export default defineBackground(() => {
   });
 
   browser.tabs.onRemoved.addListener((tabId) => {
-    tabStates.delete(tabId);
-    fallbackAudioTabs.delete(tabId);
-    tabDenoiserStatus.delete(tabId);
-    void stopOffscreenAudio(tabId);
+    void (async () => {
+      await ensureSessionStateLoaded();
+      tabStates.delete(tabId);
+      fallbackAudioTabs.delete(tabId);
+      tabDenoiserStatus.delete(tabId);
+      await stopOffscreenAudio(tabId);
+      await persistSessionState();
+    })();
   });
 
   browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     void (async () => {
+      await ensureSessionStateLoaded();
       const globalCfg = await getGlobalConfig();
       if (globalCfg.enabled) {
         tabStates.set(tabId, globalCfg.settings);
+        await persistSessionState();
         if (changeInfo.status === 'complete' && tab.url && isSupportedUrl(tab.url)) {
           await broadcastToTab(tabId, globalCfg.settings, true);
         }
@@ -326,6 +476,7 @@ export default defineBackground(() => {
         const current = tabStates.get(tabId);
         if (current) {
           tabStates.set(tabId, { ...current, unlockRightClick: remembered });
+          await persistSessionState();
         }
       }
       if (changeInfo.status === 'complete' && tab.url && isSupportedUrl(tab.url)) {
@@ -343,23 +494,36 @@ export default defineBackground(() => {
     switch (message.type) {
       case 'OFFSCREEN_SESSION_ENDED': {
         if (typeof message.tabId === 'number') {
-          audioActiveTabs.delete(message.tabId);
-          setTabDenoiserStatus(message.tabId, 'idle');
+          const tid = message.tabId;
+          void ensureSessionStateLoaded().then(async () => {
+            audioActiveTabs.delete(tid);
+            setTabDenoiserStatus(tid, 'idle');
+            await persistSessionState();
+          });
         }
         return false;
       }
 
       case 'OFFSCREEN_DENOISER_STATUS': {
         if (typeof message.tabId === 'number' && message.status) {
-          setTabDenoiserStatus(message.tabId, message.status as DenoiserStatus);
+          const tid = message.tabId;
+          const st = message.status as DenoiserStatus;
+          void ensureSessionStateLoaded().then(() => {
+            setTabDenoiserStatus(tid, st);
+          });
         }
         return false;
       }
 
       case 'CONTENT_DENOISER_STATUS': {
         const tid = sender.tab?.id;
-        if (typeof tid === 'number' && message.status && !audioActiveTabs.has(tid)) {
-          setTabDenoiserStatus(tid, message.status as DenoiserStatus);
+        if (typeof tid === 'number' && message.status) {
+          const st = message.status as DenoiserStatus;
+          void ensureSessionStateLoaded().then(() => {
+            if (!audioActiveTabs.has(tid)) {
+              setTabDenoiserStatus(tid, st);
+            }
+          });
         }
         return false;
       }
@@ -372,6 +536,7 @@ export default defineBackground(() => {
           return false;
         }
         (async () => {
+          await ensureSessionStateLoaded();
           const globalCfg = await getGlobalConfig();
           const settings = await getOrInitTabSettings(tabId, url);
           sendResponse({
@@ -385,6 +550,7 @@ export default defineBackground(() => {
       case 'GET_TAB_STATUS': {
         const { tabId, url } = message as { tabId: number; url?: string };
         (async () => {
+          await ensureSessionStateLoaded();
           const globalCfg = await getGlobalConfig();
           const settings = await getOrInitTabSettings(tabId, url);
           const hostname = getHostname(url);
@@ -418,6 +584,7 @@ export default defineBackground(() => {
           settings: Partial<WebFlexSettings>;
         };
         (async () => {
+          await ensureSessionStateLoaded();
           const prevCfg = await getGlobalConfig();
           const currentTabSettings = sanitizeSettings({
             ...(tabStates.get(tabId) ?? prevCfg.settings),
@@ -432,6 +599,7 @@ export default defineBackground(() => {
             await syncAllTabsWithSettings(nextCfg.settings, true);
           } else {
             tabStates.set(tabId, currentTabSettings);
+            await persistSessionState();
             await broadcastToTab(tabId, currentTabSettings, false);
           }
 
@@ -450,6 +618,7 @@ export default defineBackground(() => {
           settings: Partial<WebFlexSettings>;
         };
         (async () => {
+          await ensureSessionStateLoaded();
           const globalCfg = await getGlobalConfig();
           const base = globalCfg.enabled
             ? globalCfg.settings
@@ -483,6 +652,7 @@ export default defineBackground(() => {
                 }
               }
             }
+            await persistSessionState();
             await broadcastToTab(tabId, next, false);
           }
 
@@ -511,6 +681,7 @@ export default defineBackground(() => {
           settings: Partial<WebFlexSettings>;
         };
         (async () => {
+          await ensureSessionStateLoaded();
           const globalCfg = await getGlobalConfig();
           const base = globalCfg.enabled
             ? globalCfg.settings
@@ -533,6 +704,7 @@ export default defineBackground(() => {
             if (res?.ok) {
               audioActiveTabs.add(tabId);
               fallbackAudioTabs.delete(tabId);
+              await persistSessionState();
               if (res.denoiserStatus) {
                 setTabDenoiserStatus(tabId, res.denoiserStatus);
               }
@@ -548,6 +720,7 @@ export default defineBackground(() => {
             }
           } catch (err) {
             fallbackAudioTabs.add(tabId);
+            await persistSessionState();
             await broadcastToTab(tabId, next, globalCfg.enabled);
             sendResponse({
               ok: false,
@@ -567,6 +740,7 @@ export default defineBackground(() => {
           settings: Partial<WebFlexSettings>;
         };
         (async () => {
+          await ensureSessionStateLoaded();
           const globalCfg = await getGlobalConfig();
           const base = globalCfg.enabled
             ? globalCfg.settings
@@ -574,6 +748,7 @@ export default defineBackground(() => {
           const next = sanitizeSettings({ ...base, ...partial });
           tabStates.set(tabId, next);
           fallbackAudioTabs.add(tabId);
+          await persistSessionState();
           await broadcastToTab(tabId, next, globalCfg.enabled);
           sendResponse({
             ok: true,
@@ -591,12 +766,14 @@ export default defineBackground(() => {
           tabId: number;
         };
         (async () => {
+          await ensureSessionStateLoaded();
           const globalCfg = await getGlobalConfig();
           const saved = await setHostRemembered(hostname, remember);
           if (remember) {
             const prev = tabStates.get(tabId) ?? DEFAULT_SETTINGS;
             const next = { ...prev, unlockRightClick: true };
             tabStates.set(tabId, next);
+            await persistSessionState();
             await broadcastToTab(tabId, next, globalCfg.enabled);
           }
           sendResponse({ ok: true, remembered: saved });
@@ -607,6 +784,7 @@ export default defineBackground(() => {
       case 'RESET_TAB_ALL': {
         const { tabId } = message as { tabId: number };
         (async () => {
+          await ensureSessionStateLoaded();
           const globalCfg = await getGlobalConfig();
           const next = { ...DEFAULT_SETTINGS };
           tabStates.set(tabId, next);
@@ -623,6 +801,7 @@ export default defineBackground(() => {
             await stopOffscreenAudio(tabId);
             fallbackAudioTabs.delete(tabId);
             tabDenoiserStatus.set(tabId, 'idle');
+            await persistSessionState();
             await broadcastToTab(tabId, next, false);
           }
 

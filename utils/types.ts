@@ -92,7 +92,7 @@ export const AUDIO_PRESETS: AudioPreset[] = [
     sharpness: -3,
     deHarsh: -3,
     denoiseEnabled: true,
-    denoiseStrength: 80,
+    denoiseStrength: 100,
     levelerEnabled: true,
   },
 ];

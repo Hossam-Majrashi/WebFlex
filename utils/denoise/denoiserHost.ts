@@ -10,6 +10,9 @@ export interface DenoiserHostOptions {
   onWorkletReady?: (node: AudioWorkletNode) => void;
 }
 
+const compiledModules = new Map<'dfn3' | 'gtcrn', WebAssembly.Module>();
+const compilingModules = new Map<'dfn3' | 'gtcrn', Promise<WebAssembly.Module | null>>();
+
 export class DenoiserHost {
   private readonly ctx: AudioContext;
   private readonly onStatusChange?: (status: DenoiserStatus) => void;
@@ -19,10 +22,6 @@ export class DenoiserHost {
   private initPromise: Promise<AudioWorkletNode | null> | null = null;
   private unavailable = false;
   private disposed = false;
-
-  private compiledModules: Partial<Record<'dfn3' | 'gtcrn', WebAssembly.Module>> = {};
-  private compilingModules: Partial<Record<'dfn3' | 'gtcrn', Promise<WebAssembly.Module | null>>> =
-    {};
 
   private dpdfnetWorker: Worker | null = null;
   private dpdfnetInitPromise: Promise<void> | null = null;
@@ -65,8 +64,10 @@ export class DenoiserHost {
   }
 
   private async loadWasmModule(model: 'dfn3' | 'gtcrn'): Promise<WebAssembly.Module | null> {
-    if (this.compiledModules[model]) return this.compiledModules[model]!;
-    if (this.compilingModules[model]) return this.compilingModules[model]!;
+    const cached = compiledModules.get(model);
+    if (cached) return cached;
+    const inflight = compilingModules.get(model);
+    if (inflight) return inflight;
 
     const path = model === 'dfn3' ? '/denoise/df_bg.wasm' : '/denoise/gtcrn.wasm';
     const promise = (async () => {
@@ -76,19 +77,19 @@ export class DenoiserHost {
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const bytes = await resp.arrayBuffer();
         const mod = await WebAssembly.compile(bytes);
+        compiledModules.set(model, mod);
         if (!this.disposed) {
-          this.compiledModules[model] = mod;
           this.node?.port.postMessage({ type: 'wasmModule', model, module: mod });
         }
         return mod;
       } catch {
         return null;
       } finally {
-        delete this.compilingModules[model];
+        compilingModules.delete(model);
       }
     })();
 
-    this.compilingModules[model] = promise;
+    compilingModules.set(model, promise);
     return promise;
   }
 
@@ -194,7 +195,10 @@ export class DenoiserHost {
             enabled: this.latestConfig.enabled,
             model: this.latestConfig.model,
             strength: this.latestConfig.strength,
-            wasmModules: { ...this.compiledModules },
+            wasmModules: {
+              ...(compiledModules.has('dfn3') ? { dfn3: compiledModules.get('dfn3') } : {}),
+              ...(compiledModules.has('gtcrn') ? { gtcrn: compiledModules.get('gtcrn') } : {}),
+            },
           },
         });
 

@@ -32,17 +32,34 @@ const CHANNEL_MATRIX: Record<
   copy_left: { lToL: 1, rToL: 0, lToR: 1, rToR: 0 },
 };
 
-function createSoftClipCurve(samples = 8192): Float32Array<ArrayBuffer> {
+// The WaveShaper clamps any input outside [-1, 1] to the curve's end values.
+// With a plain tanh curve over [-1, 1] the output was therefore hard-clipped flat at
+// tanh(1) = 0.762 for every sample >= 1.0 (the limiter can overshoot at 500-1000% boost).
+// Fix: scale the signal by 1/SOFT_CLIP_RANGE before the shaper, so the curve covers
+// +/-SOFT_CLIP_RANGE of the real signal, and by SOFT_CLIP_RANGE after it.
+// The transfer function is linear below KNEE and eases smoothly into full scale (1.0).
+const SOFT_CLIP_RANGE = 4;
+const SOFT_CLIP_KNEE = 0.5;
+
+function softClipTransfer(s: number): number {
+  const a = Math.abs(s);
+  if (a <= SOFT_CLIP_KNEE) return s;
+  const room = 1 - SOFT_CLIP_KNEE;
+  const y = SOFT_CLIP_KNEE + room * Math.tanh((a - SOFT_CLIP_KNEE) / room);
+  return s < 0 ? -y : y;
+}
+
+function createSoftClipCurve(samples = 16385): Float32Array<ArrayBuffer> {
   const buffer = new ArrayBuffer(samples * Float32Array.BYTES_PER_ELEMENT);
   const curve = new Float32Array(buffer);
   for (let i = 0; i < samples; i++) {
-    const x = (i * 2) / (samples - 1) - 1;
-    curve[i] = Math.tanh(x);
+    const x = (i * 2) / (samples - 1) - 1; // shaper input domain [-1, 1]
+    curve[i] = softClipTransfer(x * SOFT_CLIP_RANGE) / SOFT_CLIP_RANGE;
   }
   return curve;
 }
 
-const TANH_SOFT_CLIP_CURVE = createSoftClipCurve();
+const SOFT_CLIP_CURVE = createSoftClipCurve();
 
 /**
  * Shared Web Audio DSP chain:
@@ -57,7 +74,7 @@ const TANH_SOFT_CLIP_CURVE = createSoftClipCurve();
  *   -> Master Gain (0..10x / 0..1000%)
  *   -> Leveler (DynamicsCompressorNode: -24 dB, knee 12, ratio 4, 5ms/250ms; optional)
  *   -> Limiter (DynamicsCompressorNode: -2 dB, knee 6, ratio 16, 2ms/150ms)
- *   -> Soft-Clip (WaveShaperNode, tanh curve, oversample '4x')
+ *   -> Soft-Clip (gain 1/4 -> WaveShaperNode knee+tanh curve, oversample '4x' -> gain 4)
  *   -> Destination
  *
  * Limiter + Soft-Clip are forced ON whenever volume > 100%.
@@ -177,9 +194,13 @@ export function createAudioDspChain(
   limiterNode.attack.value = 0.002;
   limiterNode.release.value = 0.15;
 
+  const softClipPre = ctx.createGain();
+  softClipPre.gain.value = 1 / SOFT_CLIP_RANGE;
   const softClipNode = ctx.createWaveShaper();
-  softClipNode.curve = TANH_SOFT_CLIP_CURVE;
+  softClipNode.curve = SOFT_CLIP_CURVE;
   softClipNode.oversample = '4x';
+  const softClipPost = ctx.createGain();
+  softClipPost.gain.value = SOFT_CLIP_RANGE;
 
   const limiterDryGain = ctx.createGain();
   const limiterWetGain = ctx.createGain();
@@ -219,8 +240,10 @@ export function createAudioDspChain(
   // Limiter + Soft-Clip stage
   postLevelerBus.connect(limiterDryGain);
   postLevelerBus.connect(limiterNode);
-  limiterNode.connect(softClipNode);
-  softClipNode.connect(limiterWetGain);
+  limiterNode.connect(softClipPre);
+  softClipPre.connect(softClipNode);
+  softClipNode.connect(softClipPost);
+  softClipPost.connect(limiterWetGain);
   limiterDryGain.connect(ctx.destination);
   limiterWetGain.connect(ctx.destination);
 
@@ -307,7 +330,9 @@ export function createAudioDspChain(
         levelerWetGain.disconnect();
         postLevelerBus.disconnect();
         limiterNode.disconnect();
+        softClipPre.disconnect();
         softClipNode.disconnect();
+        softClipPost.disconnect();
         limiterDryGain.disconnect();
         limiterWetGain.disconnect();
       } catch {
