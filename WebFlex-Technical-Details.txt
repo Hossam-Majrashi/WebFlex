@@ -1,0 +1,293 @@
+================================================================================
+                        WebFlex - التوثيق التقني الشامل
+                 أداة المتصفح المتكاملة للتحكم في الفيديو والصوت
+================================================================================
+
+الإصدار: 1.0.0
+المطوّر: حسام حسن مجرشي
+البريد الإلكتروني: Hossam.Majrashi@gmail.com
+الموقع والأعمال: https://hossam-majrashi.github.io/Works/
+معرّف الإضافة في Firefox (Gecko ID): webflex@hossam-majrashi.github.io
+
+--------------------------------------------------------------------------------
+1. نظرة عامة وفكرة الأداة
+--------------------------------------------------------------------------------
+WebFlex هي إضافة متصفح شاملة (Browser Extension) تعمل على متصفحات Chromium
+(Chrome / Edge / Brave) ومتصفح Firefox، صُممت لجمع عدة أدوات في نافذة واحدة:
+  1) تسريع وإبطاء الفيديو (0.25x إلى 16x) مع الحفاظ التلقائي على نبرة الصوت.
+  2) رفع صوت الفيديو والصفحة حتى 1000% (تضخيم 10 أضعاف).
+  3) معادل صوت كامل: التحكم في البيز (Bass)، وضوح الكلام (Clarity)،
+     وحدة الصوت (Sharpness / Treble) بحرية تامة حتى عند رفع الصوت إلى 1000%.
+  4) إصلاح صوت السماعة الواحدة (توحيد اليمين واليسار Mono أو نسخ قناة للجهتين).
+  5) فك حظر النقر بالزر الأيمن (Right-Click) وتجاوز الطبقات الشفافة فوق الفيديو
+     لإظهار خيارات المتصفح الأصلية (حفظ، نسخ الرابط، صورة داخل صورة، إلخ).
+  6) خيار حفظ وتطبيق الإعدادات تلقائياً على جميع المواقع والتبويبات.
+  7) دعم التبديل الفوري بين اللغة العربية (RTL) والإنجليزية (LTR).
+
+--------------------------------------------------------------------------------
+2. التقنيات والحزم المستخدمة (Tech Stack)
+--------------------------------------------------------------------------------
+- إطار العمل لبناء الإضافات: WXT (v0.21.x) مع @wxt-dev/module-react
+- واجهة المستخدم: React 19 (react, react-dom) + TypeScript 5.9 (strict mode)
+- أداة الفحص والحزم لفيرفوكس: web-ext
+- محرك الصوت: Web Audio API (BiquadFilterNode, GainNode, DynamicsCompressorNode,
+  ChannelSplitterNode, ChannelMergerNode)
+- التغليف والأيقونات: SVG مخصص (assets/webflex-icon.svg) مُصدّر إلى PNG بأحجام
+  16, 32, 48, 96, 128 بكسل داخل public/icon/
+
+--------------------------------------------------------------------------------
+3. هيكل المشروع والملفات (Project Structure)
+--------------------------------------------------------------------------------
+WebFlex/
+├── package.json                  إعدادات الحزمة والأوامر والإصدار (1.0.0) +
+│                                 تبعية onnxruntime-web
+├── tsconfig.json                 إعدادات TypeScript الممتدة من .wxt/tsconfig.json
+├── wxt.config.ts                 إعدادات WXT وصلاحيات Manifest وCSP وVite لـ Chrome/Firefox
+├── assets/
+│   └── webflex-icon.svg          الشعار المتجهي الأصلي للإضافة
+├── public/
+│   ├── icon/                     16.png, 32.png, 48.png, 96.png, 128.png
+│   └── denoise/                  النماذج وملفات WASM المضمنة محلياً (بدون CDN):
+│       ├── df_bg.wasm            DeepFilterNet3 WASM SIMD (34.1 MB, MIT OR Apache-2.0)
+│       ├── gtcrn.wasm            GTCRN WASM SIMD (197 KB, MIT)
+│       ├── dpdfnet2_48khz_hr.onnx DPDFNet 48kHz ONNX (10.5 MB, Apache-2.0)
+│       ├── ort-wasm-simd-threaded.wasm / .mjs  ONNX Runtime WASM (MIT)
+│       └── LICENSES.txt          توثيق تراخيص الشفرة والأوزان لكل نموذج
+├── utils/
+│   ├── types.ts                  الأنواع (WebFlexSettings, GlobalConfig, DenoiseModelId)،
+│   │                             القيم الافتراضية، الأوضاع الجاهزة، وترحيل الإعدادات القديمة
+│   ├── audioDsp.ts               سلسلة معالجة الصوت المشتركة (AudioDspChain)
+│   ├── contentAudioFallback.ts   محرك معالجة الصوت البديل داخل الصفحة (مع حماية CSP)
+│   ├── i18n.ts                   ملف الترجمة ثنائي اللغة (ar / en)
+│   └── denoise/
+│       ├── types.ts              واجهة النماذج الموحدة (init/process/setStrength/dispose)
+│       ├── dfn3Backend.ts        واجهة نموذج DeepFilterNet3 داخل Worklet
+│       ├── gtcrnBackend.ts       واجهة نموذج GTCRN داخل Worklet (resampling 48k<->16k)
+│       ├── dpdfnetBackend.ts     واجهة نموذج DPDFNet داخل Worklet عبر MessagePort
+│       ├── fft960.ts             محول RFFT/IRFFT دقيق بـ 960 نقطة ونافذة Vorbis
+│       └── denoiserHost.ts       مُحمّل WASM وWorker والمُشرف على AudioWorkletNode
+└── entrypoints/
+    ├── background.ts             Service Worker / Background Script لإدارة الحالة
+    │                             والتبويبات والتخزين وحالة العزل العصبي
+    ├── content.ts                Content Script (ISOLATED world) للسرعة والجسر
+    ├── unblock.content.ts        Content Script (MAIN world) لفك النقر يمين
+    │                             وفرض سرعة الفيديو في كل المشغلات
+    ├── denoise-worklet.ts        AudioWorkletProcessor موحّد في ملف واحد ذاتي الاكتفاء
+    ├── dpdfnet-worker.ts         Web Worker لتشغيل onnxruntime-web لنموذج DPDFNet
+    ├── offscreen/
+    │   ├── index.html            صفحة Offscreen Document لـ Chrome MV3
+    │   └── main.ts               إدارة جلسات tabCapture بـ 48 kHz وتمريرها إلى audioDsp
+    └── popup/
+        ├── index.html            صفحة واجهة النافذة المنبثقة
+        ├── main.tsx              نقطة تشغيل React
+        ├── App.tsx               مكوّن واجهة التحكم الكاملة
+        └── style.css             التنسيقات (Dark Theme + RTL/LTR)
+
+--------------------------------------------------------------------------------
+4. إعدادات Manifest والصلاحيات (Permissions)
+--------------------------------------------------------------------------------
+يتم توليد Manifest مخصص حسب المتصفح في wxt.config.ts:
+
+أ) نسخة Chrome / Chromium (Manifest V3):
+  - سياسة الأمان (CSP):
+    * extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+      (مطلوبة لتشغيل WebAssembly.compile / instantiate داخل Offscreen وWorklet وWorker).
+  - الصلاحيات:
+    * storage     : لحفظ إعدادات التبديل العام، المواقع المحفوظة للنقر يمين، واللغة.
+    * tabs        : لقراءة التبويب النشط ومزامنة التبويبات المفتوحة.
+    * activeTab   : لتفعيل tabCapture وحقن السكربتات على التبويب النشط.
+    * tabCapture  : لالتقاط صوت التبويب بالكامل عبر getMediaStreamId بدون CORS.
+    * offscreen   : لإنشاء offscreen.html لتشغيل AudioContext في MV3.
+    * scripting   : لحقن content.js وunblock.js في التبويبات المفتوحة مسبقاً
+                    وحساب عدد الفيديوهات عبر جميع الإطارات.
+  - الموارد المتاحة (web_accessible_resources):
+    denoise-worklet.js وdpdfnet-worker.js وdenoise/*
+
+ب) نسخة Firefox (Manifest V2):
+  - الصلاحيات:
+    * storage, tabs, activeTab, scripting, <all_urls>
+  - الموارد المتاحة (web_accessible_resources):
+    ['denoise-worklet.js', 'dpdfnet-worker.js', 'denoise/*']
+  - إعدادات Gecko:
+    * id: "webflex@hossam-majrashi.github.io"
+    * data_collection_permissions: { required: ["none"] }
+  - ملاحظة: في Firefox (أو عند حظر CSP لتحميل AudioWorklet داخل الصفحة)،
+    يتجاوز contentAudioFallback.ts مرحلة العزل العصبي تلقائياً مع استمرار
+    عمل Leveler + Limiter + Soft-Clip + EQ وإظهار إشعار في الواجهة.
+
+--------------------------------------------------------------------------------
+5. التفاصيل التقنية لكل ميزة
+--------------------------------------------------------------------------------
+
+5.1 تسريع الفيديو (0.25x - 16x)
+--------------------------------
+يعمل عبر طبقتين متكاملتين (ISOLATED world + MAIN world) مع ضبط:
+  - matches: ['<all_urls>']
+  - allFrames: true
+  - matchAboutBlank: true
+  - matchOriginAsFallback: true
+  - runAt: 'document_start'
+
+الآلية التقنية:
+  1) الحفاظ على نبرة الصوت (preservePitch): مفعّل افتراضياً ودائماً (true) على
+     كل من preservesPitch وmozPreservesPitch وwebkitPreservesPitch.
+  2) تعديل كلٍ من el.defaultPlaybackRate وel.playbackRate لمنع إعادة السرعة إلى
+     1.0 عند تحميل بيانات الفيديو (loadedmetadata) أو تغيير المصدر.
+  3) التقاط Shadow DOM المغلق (Closed Shadow DOM): في unblock.content.ts يتم تغليف
+     Element.prototype.attachShadow عند document_start وتخزين الجذور عبر WeakRef.
+  4) التقاط الوسائط الديناميكية: تغليف HTMLMediaElement.prototype.play لتسجيل أي
+     <video> أو <audio> يتم تشغيله حتى لو لم يكن مضموماً في الشجرة التقليدية.
+  5) مستمعات الطور الالتقاطي (Capture Phase) على window للأحداث:
+     play, playing, canplay, loadedmetadata, loadeddata, durationchange, ratechange.
+  6) مؤقت حماية خفيف (400ms interval) في MAIN world يعمل فقط عندما تكون السرعة != 1
+     لمنع مشغلات المواقع المخصصة من إعادة playbackRate إلى 1x.
+  7) MutationObserver (مع debounce 150ms) لمتابعة العناصر المضافة ديناميكياً في SPAs.
+  8) حقن تلقائي عبر browser.scripting.executeScript من background.ts إذا كانت
+     الصفحة مفتوحة قبل تثبيت/تحديث الإضافة.
+
+5.2 رفع الصوت 1000% + العزل العصبي + Clean Loudness + المعادل (Web Audio DSP)
+------------------------------------------------------------------------------
+المسار الأساسي في Chrome:
+  Popup -> browser.tabCapture.getMediaStreamId({ targetTabId })
+        -> background.ts -> ensureOffscreenDocument() -> offscreen/main.ts
+        -> navigator.mediaDevices.getUserMedia({ chromeMediaSource: 'tab', ... })
+        -> AudioContext({ sampleRate: 48000 }) -> createAudioDspChain(...)
+
+قاعدة الحالة المحايدة (Neutral State):
+  يتوقف التقاط تبويب tabCapture ويُغلق AudioContext تلقائياً فقط عندما تكون
+  كل الإعدادات محايدة: volume=100, bass=0, clarity=0, sharpness=0, deHarsh=0,
+  channelMode='stereo' مع تعطيل denoiseEnabled وlevelerEnabled.
+
+المسار البديل (Firefox أو تعذر tabCapture أو التبويبات الأخرى في الوضع العام):
+  utils/contentAudioFallback.ts -> createMediaElementSource(el)
+  مع دالة أمان isSafeForMediaElementSource(el) التي تتحقق أن المصدر blob: أو data:
+  أو نفس النطاق (same-origin) أو يمتلك crossOrigin، لتجنب كتم أي فيديو خارجي
+  لا يرسل ترويسات CORS. وإذا منعت سياسة CSP في الصفحة تحميل denoise-worklet.js،
+  يعمل المسار بدون مرحلة العزل العصبي وتظهر رسالة للمستخدم مع إبقاء التشغيل سليماً.
+
+سلسلة المعالجة الصوتية (utils/audioDsp.ts):
+  inputStereo -> High-Pass 80 Hz -> [Neural Denoiser AudioWorklet] ->
+  2x2 Channel Matrix -> Bass -> Clarity -> Sharpness -> De-Harsh ->
+  Master Gain -> Leveler -> Limiter -> Soft-Clip -> Destination
+
+تفصيل المراحل:
+  1) توحيد الدخل الستيريو (inputStereo GainNode):
+     channelCount = 2, channelCountMode = 'explicit', channelInterpretation = 'speakers'.
+  2) مرشح التمرير العالي (High-Pass 80 Hz): BiquadFilterNode ('highpass', Q=0.707)
+     لإزالة الهمهمة تحت 80 Hz قبل العزل والتضخيم.
+  3) العزل العصبي للضوضاء (AudioWorklet: entrypoints/denoise-worklet.ts):
+     - يقع دائماً قبل مكبر الصوت (Master Gain) حتى لا يتم تضخيم الضوضاء.
+     - يدعم 3 نماذج خلف واجهة موحدة (init / process / setStrength / dispose):
+       * dfn3 (افتراضي): DeepFilterNet3 WASM SIMD (48 kHz، إطار 480 عينة = 10 ms،
+         تأخير خوارزمي 1440 عينة = 30 ms، ترخيص MIT OR Apache-2.0). يُترجم
+         WebAssembly.Module على خيط offscreen/main ويُرسل عبر port.postMessage.
+       * dpdfnet: DPDFNet 48 kHz (dpdfnet2_48khz_hr.onnx، ترخيص Apache-2.0) يعمل
+         في Web Worker مستقل (dpdfnet-worker.ts) عبر onnxruntime-web (بدون CDN
+         وبخيط واحد لتجنب الحاجة إلى SharedArrayBuffer/COOP/COEP) ويتواصل مع
+         الـ Worklet عبر MessageChannel + حلقات تأخير (hop=480, delay=960 عينة = 20 ms).
+       * gtcrn: GTCRN WASM SIMD (197 KB، ترخيص MIT، FFTPACK/UCAR) بإطار 768 عينة
+         (16 ms @ 48 kHz) مع إعادة معايرة داخلية إلى 16 kHz وتأخير 890 عينة (~18.5 ms).
+     - ستيريو حقيقي: تعالج كل قناة (L وR) بحالة نموذج مستقلة.
+     - مزج Dry/Wet لقوة العزل (0–100%) يتم داخل الـ Worklet بموازنة تأخير مطابقة
+       لتفادي Comb Filtering، كما يُربط بحد التوهين df_set_atten_lim في DFN3.
+     - التجاوز الآمن (Bypass): يمر الصوت حول الـ Worklet عبر مسار متقاطع ناعم
+       (15 ms) بدون طقطقة عند الإيقاف أو عند تجاوز الميزانية.
+     - حارس الميزانية (Budget Guard): يقيس زمن معالجة كل إطار، وإذا تجاوز 90%
+       من زمن الإطار بشكل متكرر ينتقل تلقائياً dfn3/dpdfnet -> gtcrn -> bypassed.
+     - زمن التأخير المضاف يبقى أقل من ~40 ms.
+  4) مصفوفة القنوات 2x2: stereo / mono (0.7) / copy_right / copy_left.
+  5) المعادل (EQ):
+     - Bass: lowshelf 110 Hz (-15..+15 dB)
+     - Clarity: peaking 1500 Hz, Q=0.9 (-12..+12 dB)
+     - Sharpness: highshelf 3500 Hz (-15..+15 dB)
+     - De-Harsh: highshelf 5000 Hz (-6..0 dB)
+  6) مكبر الصوت الرئيسي (Master Gain): 0.0 إلى 10.0 (0% إلى 1000%).
+  7) موازن الصوت (Leveler): DynamicsCompressorNode اختياري (threshold=-24 dB,
+     knee=12, ratio=4, attack=0.005s, release=0.25s) بمزج ناعم.
+  8) المحدد + التشبع الناعم (Limiter + Soft-Clip):
+     - Limiter: DynamicsCompressorNode (threshold=-2 dB, knee=6, ratio=16,
+       attack=0.002s, release=0.15s).
+     - Soft-Clip: WaveShaperNode بمنحنى tanh(x) (8192 عينة) وoversample='4x'.
+     - يُفرضان تلقائياً (ON) متى ما كان volume > 100% بغض النظر عن زر Limiter.
+  - تنعيم كل المعاملات عبر setTargetAtTime(..., 0.015) لمنع الطقطقة عند تحريك أي شريط.
+
+الإعدادات الجديدة وقيمها الافتراضية وترحيل البيانات (utils/types.ts):
+  - denoiseEnabled: false
+  - denoiseModel: 'dfn3' | 'dpdfnet' | 'gtcrn' (الافتراضي 'dfn3')
+  - denoiseStrength: 0–100 (الافتراضي 80)
+  - levelerEnabled: false
+  - deHarsh: -6..0 dB (الافتراضي 0)
+  - sanitizeSettings() يملأ أي حقول ناقصة في webflex_global_config أو التبويبات
+    القديمة بالقيم الافتراضية دون أخطاء.
+
+الأوضاع الجاهزة في المعادل (AUDIO_PRESETS):
+  - flat (افتراضي)         : bass=0,  clarity=0, sharpness=0
+  - deep_bass (بيز عميق)   : bass=9,  clarity=1, sharpness=2
+  - voice_clarity (كلام)   : bass=-2, clarity=6, sharpness=4
+  - soft_boost (تخفيف حدة) : bass=2,  clarity=1, sharpness=-7
+  - clean_boost (رفع نظيف) : denoiseEnabled=true, denoiseStrength=80,
+                             levelerEnabled=true, bass=0, clarity=3,
+                             sharpness=-3, deHarsh=-3
+
+5.3 تفعيل النقر يمين وإظهار خيارات الفيديو (unblock.content.ts)
+----------------------------------------------------------------
+يعمل في world: 'MAIN' منذ document_start ليكون أول مستمع على window:
+  1) مستمعات الطور الالتقاطي (Capture Phase) تستدعي e.stopImmediatePropagation()
+     عند التفعيل على:
+     - contextmenu
+     - pointerdown, mousedown, pointerup, mouseup (عند زر الفأرة الأيمن button===2)
+     - selectstart, copy, cut, dragstart
+  2) إزالة المعالجات المضمنة: مسح oncontextmenu وonmousedown وonselectstart من
+     document وbody والعنصر الهدف.
+  3) تجاوز الطبقات الشفافة فوق الفيديو (Video Overlay Pass-Through):
+     عند الضغط بالزر الأيمن (pointerdown / mousedown):
+     - فحص طبقات العناصر عند نقطة المؤشر عبر document.elementsFromPoint(x, y).
+     - إذا وُجد عنصر <video> أسفل طبقات تغطية شفافة، يتم تعيين
+       pointer-events: none !important مؤقتاً على الطبقات التي تغطيه (وauto على
+       الفيديو نفسه إذا كان معطلاً) حتى يصل حدث contextmenu إلى عنصر <video>
+       مباشرة وتظهر قائمة المتصفح الأصلية (حفظ الفيديو، نسخ الرابط، صورة داخل صورة،
+       إظهار عناصر التحكم)، ثم تُستعاد التنسيقات الأصلية خلال 120ms - 450ms.
+  4) حقن CSS مؤقت (<style id="webflex-unblock-style">) لإتاحة تحديد النصوص
+     وضمان pointer-events: auto لعناصر video، ويُحذف فور إيقاف الخيار.
+  5) خيار تذكر الموقع: يحفظ أسماء النطاقات في browser.storage.local تحت المفتاح
+     webflex_remembered_right_click_hosts للتفعيل التلقائي عند زيارة الموقع لاحقاً.
+
+5.4 الحفظ العام على كل المواقع وتبديل اللغة
+--------------------------------------------
+- الحفظ العام (GLOBAL_CONFIG_KEY = 'webflex_global_config'):
+  عند تفعيله يحفظ { enabled: true, settings } في browser.storage.local،
+  ويزامن الإعدادات مع كل التبويبات المفتوحة والتبويبات الجديدة فور تحميلها.
+- تعدد اللغات (UI_LANG_STORAGE_KEY = 'webflex_ui_lang'):
+  يدعم العربية (ar, dir="rtl") والإنجليزية (en, dir="ltr") عبر زر 🌐 في أعلى
+  النافذة مع حفظ التفضيل في التخزين المحلي.
+
+--------------------------------------------------------------------------------
+6. أوامر البناء والتصدير والاختبار (Build & Output)
+--------------------------------------------------------------------------------
+- فحص الأنواع (TypeScript):  npm run compile  (strict mode, 0 errors)
+- بناء نسخة Chrome MV3:      npm run build
+  -> المخرج غير المضغوط:     .output/chrome-mv3/ (يتضمن denoise-worklet.js كملف
+                             مستقل 13 KB وdpdfnet-worker.js 58 KB وdenoise/*)
+- بناء نسخة Firefox MV2:     npm run build:firefox
+  -> المخرج غير المضغوط:     .output/firefox-mv2/
+- تصدير حزم ZIP الجاهزة:     npm run zip && npm run zip:firefox
+  -> حزمة Chrome:            .output/webflex-1.0.0-chrome.zip
+  -> حزمة Firefox:           .output/webflex-1.0.0-firefox.zip
+  -> حزمة المصدر لـ AMO:     .output/webflex-1.0.0-sources.zip
+- فحص معايير Mozilla:        npx web-ext lint -s .output/firefox-mv2 (0 أخطاء)
+- حدود الحجم والأداء:
+  * الحجم الكلي غير مضغوط ~60 MB (ومضغوط ~26 MB، ضمن حدود Chrome Web Store وAMO).
+  * ميزانية إطار DFN3: 10 ms (متوسط ~0.7 ms/قناة)؛ GTCRN: 16 ms (~2.6 ms/قناة)؛
+    DPDFNet: 10 ms (~4.6 ms/قناة في Worker).
+
+--------------------------------------------------------------------------------
+7. طريقة التثبيت اليدوي للتجربة
+--------------------------------------------------------------------------------
+في Chrome / Edge:
+  1) افتح chrome://extensions/ وفعّل Developer mode.
+  2) اضغط Load unpacked واختر المجلد .output/chrome-mv3
+
+في Firefox:
+  1) افتح about:debugging#/runtime/this-firefox
+  2) اضغط Load Temporary Add-on واختر الملف .output/firefox-mv2/manifest.json
+================================================================================

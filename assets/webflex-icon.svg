@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="50%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#7c3aed" />
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06" />
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="55%" stop-color="#a5f3fc" />
+      <stop offset="100%" stop-color="#fde047" />
+    </linearGradient>
+    <linearGradient id="playGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#e0f2fe" />
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle background -->
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#bgGrad)" />
+  <!-- Subtle inner border highlight -->
+  <rect
+    x="5.5"
+    y="5.5"
+    width="117"
+    height="117"
+    rx="28.5"
+    fill="none"
+    stroke="url(#rimGrad)"
+    stroke-width="3"
+  />
+
+  <!-- Soft ambient glow behind center -->
+  <circle cx="58" cy="64" r="36" fill="#38bdf8" opacity="0.14" />
+
+  <!-- Bold Video Play + Speed Chevron -->
+  <path
+    d="M27 42.5 C27 38.6 31.3 36.2 34.6 38.3 L62.5 55.8 C65.5 57.7 65.5 62.1 62.5 64 L34.6 81.5 C31.3 83.6 27 81.2 27 77.3 Z"
+    fill="url(#playGrad)"
+    transform="translate(0, 2)"
+  />
+  <!-- Speed accent chevron -->
+  <path
+    d="M54 44 L73 64 L54 84"
+    fill="none"
+    stroke="#67e8f9"
+    stroke-width="8.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.92"
+  />
+
+  <!-- Audio Equalizer / 1000% Boost Bars -->
+  <rect x="81" y="50" width="8.5" height="28" rx="4.25" fill="url(#barGrad)" />
+  <rect x="94" y="38" width="8.5" height="52" rx="4.25" fill="url(#barGrad)" />
+</svg>

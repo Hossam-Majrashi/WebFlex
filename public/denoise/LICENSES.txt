@@ -1,0 +1,16 @@
+WebFlex Bundled Neural Denoiser Models & Runtime Licenses
+=============================================================
+
+1. DeepFilterNet3 (backend: 'dfn3', file: df_bg.wasm)
+   - Source package: @lofcz/deepfilternet-web (fork of Rikorose/DeepFilterNet)
+   - Code & Model Weights License: Dual-licensed under MIT OR Apache-2.0
+   - Bundled weights: DeepFilterNet3 weights compiled into df_bg.wasm
+
+2. GTCRN (backend: 'gtcrn', file: gtcrn.wasm)
+   - Source package: @sapphi-red/gtcrn-wasm
+   - Upstream model & weights: Xiaobin-Rong/gtcrn — MIT License
+   - FFT library: pffft — FFTPACK / UCAR permissive license
+
+3. DPDFNet (backend: 'dpdfnet', file: dpdfnet2_48khz_hr.onnx)
+   - Upstream code & weights: Ceva-IP/DPDFNet — Apache-2.0 License
+   - Runtime: onnxruntime-web (ort-wasm-simd-threaded.wasm / .mjs) — MIT License
