@@ -16,6 +16,21 @@
 
 **WebFlex** هي إضافة متصفح متكاملة (Chrome MV3 وFirefox MV2) تجمع عدة أدوات احترافية للتحكم في الفيديوهات والصوتيات داخل المواقع في واجهة واحدة سريعة وثنائية اللغة (عربي / إنجليزي).
 
+### لقطات الشاشة
+
+<div align="center">
+  <table>
+    <tr>
+      <th align="center">الواجهة العربية (RTL)</th>
+      <th align="center">الواجهة الإنجليزية (LTR)</th>
+    </tr>
+    <tr>
+      <td align="center"><img src="./assets/webflex-screenshot-ar.png" alt="WebFlex Arabic UI" width="320" /></td>
+      <td align="center"><img src="./assets/webflex-screenshot-en.png" alt="WebFlex English UI" width="320" /></td>
+    </tr>
+  </table>
+</div>
+
 ### المميزات الرئيسية
 
 1. **تسريع وإبطاء الفيديو (`0.25x` – `16x`)**
@@ -100,6 +115,21 @@ npm run zip:firefox    # ضغط نسخة Firefox
 ## English
 
 **WebFlex** is an all-in-one browser extension (Chrome MV3 & Firefox MV2) combining video speed control, 1000% volume amplification, local AI neural noise reduction, clean-loudness dynamics, tone EQ, stereo channel fixing, and right-click unblocking in a single bilingual (Arabic / English) interface.
+
+### Screenshots
+
+<div align="center">
+  <table>
+    <tr>
+      <th align="center">Arabic UI (RTL)</th>
+      <th align="center">English UI (LTR)</th>
+    </tr>
+    <tr>
+      <td align="center"><img src="./assets/webflex-screenshot-ar.png" alt="WebFlex Arabic UI" width="320" /></td>
+      <td align="center"><img src="./assets/webflex-screenshot-en.png" alt="WebFlex English UI" width="320" /></td>
+    </tr>
+  </table>
+</div>
 
 ### Key Features
 
